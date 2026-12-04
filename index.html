@@ -41,7 +41,7 @@
 
     <!-- Enter gate: blurred overlay. A REAL click here counts as user activation,
          so we can start AUDIBLE playback immediately, then the blur dissolves. -->
-    <div id="enter-overlay" class="enter-overlay" role="button" tabindex="0" aria-label="Click to enter">
+    <div id="enter-overlay" class="enter-overlay" role="button" tabindex="0" aria-label="Click to enter" style="opacity:0;">
         <canvas id="enter-shader" aria-hidden="true"></canvas>
         <div class="enter-content">
             <span class="enter-title">Click to enter...</span>
@@ -1201,6 +1201,8 @@
 
             function fail() {
                 canvas.style.display = 'none';
+                // Still reveal the overlay so the CSS ::before blurred photo shows.
+                overlay.style.opacity = '1';
             }
 
             const gl = canvas.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false })
@@ -1342,14 +1344,17 @@
             // 1x1 placeholder only; we never draw until the real image is uploaded.
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 206, 235, 255]));
 
-            // Keep the canvas transparent until the real texture is ready,
-            // so the CSS backdrop-filter blur (of the actual background)
-            // shows through — no seed-color flash.
+            // Canvas starts invisible; the overlay (with its CSS ::before
+            // blurred photo) fades in first once the image is cached,
+            // then the animated shader canvas fades in on top.
             canvas.style.opacity = '0';
             canvas.style.transition = 'opacity 0.35s ease';
 
             const img = new Image();
             function onImageReady() {
+                // Image is in the browser cache, so the overlay's ::before
+                // background-image will paint instantly. Fade the overlay in.
+                overlay.style.opacity = '1';
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
                 try {
@@ -1455,6 +1460,12 @@
         // threw early. If the enter gate never initialized (script error, blocked
         // CDN, etc.), reveal the profile instead of leaving a frozen blur screen.
         window.addEventListener('load', function () {
+            // If the shader never revealed the overlay (failed/blocked), show it
+            // so the CSS ::before blurred photo is visible as the fallback.
+            setTimeout(function () {
+                var ov = document.getElementById('enter-overlay');
+                if (ov && ov.style.opacity === '0') ov.style.opacity = '1';
+            }, 1500);
             setTimeout(function () {
                 if (window.__enterGateReady) return;
                 document.body.classList.remove('pre-enter');
