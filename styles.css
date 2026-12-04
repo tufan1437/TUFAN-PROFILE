@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import url('vendor/inter.css');
 
 /* ================================================
    🌌 THEME SYSTEM — 5 COMPLETE PALETTES
@@ -716,4 +716,99 @@ h1 {
     0%   { opacity: 0; }
     20%  { opacity: 1; }
     100% { opacity: 0; }
+}
+
+/* ================================================
+   🌫️ ENTER GATE — animated blur shader + "Click to enter..."
+   The click here is a genuine user gesture, so audible
+   playback is unlocked in the same tick, then the blur lifts.
+   ================================================ */
+.enter-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    overflow: hidden;
+    background: rgba(6, 12, 26, 0.35);
+    -webkit-backdrop-filter: blur(22px) saturate(130%);
+    backdrop-filter: blur(22px) saturate(130%);
+    opacity: 1;
+    outline: none;
+    transition: opacity 0.9s ease, background 0.9s ease,
+                -webkit-backdrop-filter 0.9s ease, backdrop-filter 0.9s ease;
+}
+
+/* WebGL shader canvas — sits above the fallback backdrop blur */
+#enter-shader {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
+}
+
+/* Blur dissolves away on enter */
+.enter-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+    background: rgba(6, 12, 26, 0);
+    -webkit-backdrop-filter: blur(0px) saturate(100%);
+    backdrop-filter: blur(0px) saturate(100%);
+}
+
+.enter-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0;
+    text-align: center;
+    animation: enter-float 3.4s ease-in-out infinite;
+}
+@keyframes enter-float {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-7px); }
+}
+
+.enter-title {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    color: #fff;
+    text-shadow: 0 0 22px rgba(var(--accent-rgb), 0.55);
+}
+
+/* ================================================
+   🚦 PRE-ENTER — nothing runs behind the fog.
+   The profile + chrome stay hidden and frozen until
+   the visitor clicks "Click to enter...".
+   ================================================ */
+body.pre-enter main {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+body.pre-enter main * {
+    animation-play-state: paused !important;
+}
+body.pre-enter .audio-control,
+body.pre-enter .theme-switcher {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+/* Smooth cross-fade as the fog lifts and the profile is released */
+main {
+    transition: opacity 0.7s ease;
+}
+.audio-control,
+.theme-switcher {
+    transition: opacity 0.7s ease;
 }

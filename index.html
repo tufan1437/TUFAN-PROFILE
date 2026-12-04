@@ -18,15 +18,34 @@
             }
         })();
     </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=1.5">
+    <script src="vendor/tailwind.js"></script>
+    <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
+    <link rel="stylesheet" href="styles.css?v=2.0">
+    <noscript>
+        <style>
+            /* No JavaScript: show the profile straight away and hide the fog gate */
+            body.pre-enter main { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+            body.pre-enter main * { animation-play-state: running !important; }
+            body.pre-enter .audio-control,
+            body.pre-enter .theme-switcher { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+            #enter-overlay { display: none !important; }
+        </style>
+    </noscript>
 </head>
-<body class="bg-black text-white selection:bg-white/20">
+<body class="bg-black text-white selection:bg-white/20 pre-enter">
     <div class="background-wrapper">
         <div class="background-image"></div>
     </div>
     <div id="particles-js"></div>
+
+    <!-- Enter gate: blurred overlay. A REAL click here counts as user activation,
+         so we can start AUDIBLE playback immediately, then the blur dissolves. -->
+    <div id="enter-overlay" class="enter-overlay" role="button" tabindex="0" aria-label="Click to enter">
+        <canvas id="enter-shader" aria-hidden="true"></canvas>
+        <div class="enter-content">
+            <span class="enter-title">Click to enter...</span>
+        </div>
+    </div>
 
     <!-- Audio Player -->
     <audio id="bg-audio" loop preload="auto"></audio>
@@ -306,7 +325,7 @@
         </div>
     </main>
 
-    <script src="https://cdn.jsdelivr.net/particles.js/2.0.0/particles.min.js"></script>
+    <script src="vendor/particles.min.js"></script>
     <script>
         /* =============== PARTICLES + THEME SWITCHER =============== */
 
@@ -339,7 +358,13 @@
 
         // Initialize particles using the currently active theme's particle color
         // (head preload script already set data-theme before this runs!)
-        particlesJS("particles-js", buildParticlesConfig(getCurrentParticleColor()));
+        // Particles only START after the visitor passes the click-to-enter gate,
+        // so nothing animates behind the fog.
+        function initParticles() {
+            try { particlesJS("particles-js", buildParticlesConfig(getCurrentParticleColor())); } catch (e) {}
+        }
+        if (!document.body.classList.contains('pre-enter')) initParticles();
+        document.addEventListener('tufan:enter', initParticles, { once: true });
 
         // =============== THEME SWITCHER + AUTO-SHOWCASE ROTATION ===============
         (function themeSwitcher() {
@@ -566,8 +591,12 @@
                     });
                 }
 
-                // 5) Start rotation after short 1.4s delay so page fade-in completes first
-                setTimeout(startShowcase, 1400);
+                // 5) Start rotation only AFTER the visitor passes the click-to-enter gate
+                if (document.body.classList.contains('pre-enter')) {
+                    document.addEventListener('tufan:enter', startShowcase, { once: true });
+                } else {
+                    setTimeout(startShowcase, 1400);
+                }
 
                 // 6) Suppress the showcase toast while the Theme Studio menu is open.
                 //    The menu is CSS hover-driven, so no JS state is needed for the common
@@ -864,15 +893,20 @@
         }
 
         // =============== EVENT LISTENERS ===============
-        // Any explicit click means the visitor wants control — mark it so the
-        // gesture-unlock handler stops overriding their intent.
-        audio.addEventListener('playing', markPlaying);
+        // Using any control means the visitor wants to drive playback, so we stop
+        // the automatic unlock ladder and let them be in charge.
+        function takeControl() {
+            userTookControl = true;
+            disarmUnlock();
+        }
+
+        audio.addEventListener('playing', () => { isPlaying = true; updatePlayStateUI(); });
         audio.addEventListener('pause', () => { isPlaying = false; updatePlayStateUI(); });
 
         // Big audio button = toggle play/pause
         audioBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            autoplayLocked = true; // visitor took control — stop auto-retrying
+            takeControl();
             if (!audio.src && playlist.length > 0) loadTrack(0, true);
             else togglePlayPause();
         });
@@ -880,7 +914,7 @@
         // Play/Pause button inside sound bar
         playPauseBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            autoplayLocked = true;
+            takeControl();
             if (!audio.src && playlist.length > 0) loadTrack(0, true);
             else togglePlayPause();
         });
@@ -895,7 +929,7 @@
 
         // Volume slider
         volumeSlider.addEventListener('input', (e) => {
-            autoplayLocked = true;
+            takeControl();
             const value = Number(e.target.value);
             audio.volume = value / 100;
             updateVolumeUI(value);
@@ -914,7 +948,7 @@
         muteBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            autoplayLocked = true;
+            takeControl();
             if (isMuted || audio.muted) {
                 isMuted = false;
                 audio.muted = false;
@@ -942,23 +976,23 @@
             trackName.style.color = '#f87171';
         });
 
-        // =============== AUTO-PLAY ON PAGE LOAD (NO CLICK NEEDED) ===============
-        // Chrome/Edge allow unmuted autoplay when the origin has media engagement
-        // (Media Engagement Index) or the user muted it before on this origin.
-        // Safari/Firefox refuse outright. So the ladder is:
-        //   1. fire unmuted immediately -> works for returning visitors / MEI sites
-        //   2. fall back to muted autoplay -> always allowed, music is running
-        //   3. auto-unmute silently on the first ANY gesture anywhere (not a required click
-        //      to start, just the browser's own unlock event that we catch and use)
-        //   4. keep retrying on a timer in case the browser grants permission late
-        let autoplayLocked = false;   // true once audible playback is confirmed
+        // =============== AUTO-PLAY ON PAGE LOAD ===============
+        // Browsers only ever gate AUDIBLE autoplay, never muted playback. So the ladder is:
+        //   1) try to play WITH sound -> succeeds whenever the browser already allows autoplay
+        //      (returning visitors / signed-in Media Engagement on this origin)
+        //   2) otherwise start MUTED  -> universally allowed, so the track is already running
+        //   3) the first interaction ANYWHERE on the page (click / tap / key) unmutes it in
+        //      that same tick -> the visitor never has to hunt for a "play" button
+        let userTookControl = false;  // visitor used a control -> stop the automatic ladder
+        let unlocked = false;         // audible playback confirmed
+        let unlockArmed = false;      // currently waiting for an interaction to unmute
         let autoplayTries = 0;
 
-        function markPlaying() {
-            isPlaying = true;
-            updatePlayStateUI();
-            autoplayLocked = true;
-        }
+        // Real "user activation" events — the only ones every engine accepts.
+        const HARD_UNLOCK_EVENTS = ['pointerdown', 'mousedown', 'click', 'touchstart', 'touchend', 'keydown'];
+        // Cheap movement events. They never touch `muted` (which would pause muted playback) —
+        // they only kick playback in engines that block even muted autoplay.
+        const SOFT_UNLOCK_EVENTS = ['pointermove', 'mousemove', 'wheel', 'scroll'];
 
         // Keeps the real volume glue consistent whenever we flip mute state
         function applyAudibleVolume() {
@@ -971,173 +1005,450 @@
             updateMuteUI();
         }
 
-        // Vivaldi (and some hardened Chromium builds) are stricter than Chrome:
-        //   - they do NOT treat pointermove/mousemove as user activation
-        //   - their default autoplay setting blocks even MUTED play()
-        // So we keep the cheap events for Chrome/Edge (where cursor movement works and
-        // autoplay is effectively free) but guarantee that the first REAL click/tap/key
-        // anywhere on the page starts playback in the same tick. That is the strongest
-        // thing any page can do on a locked-down browser: one click on ANYTHING, not a
-        // specific button, and music starts. No prompt is ever shown.
-        const GESTURE_EVENTS = [
-            'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchend', 'keydown',
-            'touchstart', 'pointermove', 'pointerover', 'mousemove', 'mouseover',
-            'wheel', 'scroll', 'keyup'
-        ];
-        // Events that EVERY engine (including Vivaldi) accepts as user activation.
-        const HARD_UNLOCK_EVENTS = ['pointerdown', 'mousedown', 'click', 'touchstart', 'touchend', 'keydown'];
-
-        function armGestureUnlock() {
-            let done = false;
-
-            function onGesture(ev) {
-                if (done) return;
-                // For soft events (mousemove in Chrome) we only act when the browser will
-                // actually honour it. If it refuses, we stay armed and wait for a hard one.
-                const isHard = HARD_UNLOCK_EVENTS.indexOf(ev.type) !== -1;
-
-                const start = () => {
-                    done = true;
-                    GESTURE_EVENTS.forEach(e => {
-                        document.removeEventListener(e, onGesture, true);
-                        window.removeEventListener(e, onGesture, true);
-                    });
-                    if (!audio.paused) {
-                        // already playing muted -> just make it audible
-                        audio.muted = false;
-                        isMuted = false;
-                        const restore = lastVolume > 0 ? lastVolume : 50;
-                        audio.volume = restore / 100;
-                        volumeSlider.value = restore;
-                        updateVolumeUI(restore);
-                        updateMuteUI();
-                        autoplayLocked = true;
-                        return;
-                    }
-                    applyAudibleVolume();
-                    const p = audio.play();
-                    if (p && p.then) {
-                        p.then(markPlaying).catch(() => {
-                            // Browser refused even on a hard gesture: try muted + re-arm.
-                            audio.muted = true;
-                            isMuted = true;
-                            updateMuteUI();
-                            const p2 = audio.play();
-                            if (p2 && p2.then) p2.then(markPlaying).catch(() => {});
-                        });
-                    } else {
-                        markPlaying();
-                    }
-                };
-
-                if (isHard) {
-                    start();
-                } else {
-                    // Soft event: attempt, but stay armed if the browser ignores it.
-                    done = true;
-                    applyAudibleVolume();
-                    const p = audio.play();
-                    if (p && p.then) {
-                        p.then(markPlaying).catch(() => {
-                            // Vivaldi rejected it -> undo the disarm, keep listening.
-                            done = false;
-                            audio.muted = false;
-                            isMuted = false;
-                            updateMuteUI();
-                            GESTURE_EVENTS.forEach(e => {
-                                document.addEventListener(e, onGesture, { capture: true, passive: true });
-                                window.addEventListener(e, onGesture, { capture: true, passive: true });
-                            });
-                        });
-                    } else {
-                        markPlaying();
-                    }
-                }
+        // First real gesture: make the (possibly muted) playback audible.
+        function onHardUnlock() {
+            if (userTookControl) { disarmUnlock(); return; }
+            applyAudibleVolume();
+            const p = audio.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => { unlocked = true; disarmUnlock(); })
+                 .catch(() => { /* engine refused -> stay armed for a gesture it accepts */ });
+            } else {
+                unlocked = true;
+                disarmUnlock();
             }
+        }
 
-            GESTURE_EVENTS.forEach(ev => {
-                document.addEventListener(ev, onGesture, { capture: true, passive: true });
-                window.addEventListener(ev, onGesture, { capture: true, passive: true });
+        // Movement events: only help if playback never started, never disturb live audio.
+        function onSoftUnlock() {
+            if (userTookControl || unlocked || !audio.paused) return;
+            const p = audio.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => { unlocked = true; disarmUnlock(); }).catch(() => {});
+            } else {
+                unlocked = true;
+                disarmUnlock();
+            }
+        }
+
+        function armUnlock() {
+            if (unlockArmed) return;
+            unlockArmed = true;
+            HARD_UNLOCK_EVENTS.forEach(ev => {
+                document.addEventListener(ev, onHardUnlock, true);
+                window.addEventListener(ev, onHardUnlock, true);
+            });
+            SOFT_UNLOCK_EVENTS.forEach(ev => {
+                document.addEventListener(ev, onSoftUnlock, { capture: true, passive: true });
+                window.addEventListener(ev, onSoftUnlock, { capture: true, passive: true });
             });
         }
 
+        function disarmUnlock() {
+            if (!unlockArmed) return;
+            unlockArmed = false;
+            HARD_UNLOCK_EVENTS.forEach(ev => {
+                document.removeEventListener(ev, onHardUnlock, true);
+                window.removeEventListener(ev, onHardUnlock, true);
+            });
+            SOFT_UNLOCK_EVENTS.forEach(ev => {
+                document.removeEventListener(ev, onSoftUnlock, true);
+                window.removeEventListener(ev, onSoftUnlock, true);
+            });
+        }
+
+        function retryLater() {
+            if (userTookControl || unlocked || document.__autoplayGiveUp) return;
+            autoplayTries++;
+            if (autoplayTries > 6) { document.__autoplayGiveUp = true; return; }
+            setTimeout(tryAutoplay, 1200 * autoplayTries);
+        }
+
+        // Attempt 2: silent playback (allowed almost everywhere) + arm the unmute ladder.
+        function startMuted() {
+            if (userTookControl || unlocked) return;
+            audio.muted = true;
+            isMuted = true;
+            updateMuteUI();
+            const p = audio.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => { isPlaying = true; updatePlayStateUI(); armUnlock(); })
+                 .catch(() => { armUnlock(); retryLater(); });
+            } else {
+                isPlaying = true;
+                updatePlayStateUI();
+                armUnlock();
+            }
+        }
+
         function tryAutoplay() {
+            if (userTookControl || unlocked) return;
             if (playlist.length === 0) return;
-            if (document.__autoplayGiveUp) return;
+            if (document.__autoplayGiveUp && audio.paused) return;
 
             // If a track is already loaded (e.g. user pressed Next before load), keep it
             if (!audio.src) loadTrack(0, false);
 
-            // ---- Attempt 1: unmuted ----
+            // Already running silently -> just (re)arm the unlock listeners.
+            if (!audio.paused) { armUnlock(); return; }
+
+            // ---- Attempt 1: with sound ----
             audio.muted = false;
             isMuted = false;
             audio.volume = (lastVolume > 0 ? lastVolume : 50) / 100;
-
-            const fail1 = () => {
-                // ---- Attempt 2: muted autoplay (universally permitted) ----
-                audio.muted = true;
-                isMuted = true;
-                updateMuteUI();
-
-                audio.play().then(() => {
-                    markPlaying();
-                    autoplayLocked = false; // playing, but silent — still needs unlocking
-                    // Music is genuinely running now, just silent. Do NOT nag the visitor.
-                    // Cursor movement / scroll / any touch makes it audible with zero clicks.
-                    armGestureUnlock();
-                }).catch(() => {
-                    // ---- Attempt 3: browser is fully locked (Vivaldi, strict Safari) ----
-                    armGestureUnlock();
-                    autoplayTries++;
-                    if (autoplayTries <= 6) {
-                        setTimeout(tryAutoplay, 1200 * autoplayTries);
-                    } else {
-                        document.__autoplayGiveUp = true; // gesture listener still armed
-                    }
-                });
-            };
-
             const p = audio.play();
             if (p && typeof p.then === 'function') {
-                p.then(() => {
-                    markPlaying();
-                    updateMuteUI();
-                }).catch(fail1);
+                p.then(() => { unlocked = true; isPlaying = true; updatePlayStateUI(); })
+                 .catch(startMuted);
             } else {
-                // Very old browsers return undefined from play()
-                markPlaying();
-                updateMuteUI();
+                unlocked = true;
+                isPlaying = true;
+                updatePlayStateUI();
             }
         }
 
-        // Fire immediately on DOM ready (not window.load) — less waiting, better chance
-        // the browser still counts it as a fresh "autoplay" gesture context.
+        // Fire immediately on DOM ready (before window.load) so the browser still treats it
+        // as a fresh autoplay context.
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => setTimeout(tryAutoplay, 100));
         } else {
             setTimeout(tryAutoplay, 100);
         }
 
-        // Also retry once the media can actually play through (fixes slow-network races)
+        // Slow networks: retry once the media can actually play through.
         audio.addEventListener('canplaythrough', () => {
-            if (!autoplayLocked && !audio.paused) return; // already fine
-            if (!autoplayLocked) tryAutoplay();
+            if (!unlocked && !userTookControl) tryAutoplay();
         }, { once: true });
 
-        // Page returning from bfcache — browsers often grant playback then, no click needed
+        // Returning from bfcache — browsers often grant playback then, no click needed.
         window.addEventListener('pageshow', (e) => {
             if (e.persisted) tryAutoplay();
         });
 
-        // Tab regains focus — another chance the policy allows it now
+        // Tab regains focus — another chance the policy allows it now.
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && !autoplayLocked) tryAutoplay();
+            if (document.visibilityState === 'visible' && !unlocked) tryAutoplay();
         });
+
+        // =============== ENTER GATE ===============
+        // The click on the fog is a REAL user gesture, so we unlock AUDIBLE playback
+        // right inside the handler, then let the fog dissolve away.
+        (function enterGate() {
+            const overlay = document.getElementById('enter-overlay');
+            if (!overlay) {
+                // No gate present — release the profile so it is never stuck hidden.
+                document.body.classList.remove('pre-enter');
+                try { document.dispatchEvent(new Event('tufan:enter')); } catch (e) {}
+                return;
+            }
+            window.__enterGateReady = true;
+            let entered = false;
+
+            function enterSite() {
+                if (entered) return;
+                entered = true;
+
+                // Start sound in the same tick as the gesture (this is what makes autoplay legal).
+                if (!userTookControl) {
+                    applyAudibleVolume();
+                    if (!audio.src && playlist.length > 0) loadTrack(0, false);
+                    const p = audio.play();
+                    if (p && typeof p.then === 'function') {
+                        p.then(() => { unlocked = true; isPlaying = true; updatePlayStateUI(); disarmUnlock(); })
+                         .catch(() => { /* keep the muted ladder running as a fallback */ });
+                    } else {
+                        unlocked = true; isPlaying = true; updatePlayStateUI(); disarmUnlock();
+                    }
+                }
+
+                overlay.classList.add('hidden');
+
+                // Release the profile: reveal it and start its ambience + theme rotation.
+                document.body.classList.remove('pre-enter');
+                const release = () => { try { document.dispatchEvent(new Event('tufan:enter')); } catch (e) {} };
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', release, { once: true });
+                } else {
+                    release();
+                }
+
+                setTimeout(() => { try { overlay.remove(); } catch (e) {} }, 950);
+            }
+
+            overlay.addEventListener('click', enterSite);
+            overlay.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); enterSite(); }
+            });
+        })();
 
         // Init UI
         updateTrackUI();
         updatePlayStateUI();
         updateMuteUI();
+    </script>
+
+    <script>
+        // GPU (GLSL) animated blur shader for the enter gate.
+        // Renders background.jpg through a two-pass gaussian blur with a slow drift,
+        // moving gloss streaks and a faint animated grain.
+        // If WebGL is missing or fails, the canvas is hidden and the CSS backdrop
+        // blur in styles.css takes over.
+        (function enterShader() {
+            const overlay = document.getElementById('enter-overlay');
+            const canvas = document.getElementById('enter-shader');
+            if (!overlay || !canvas) return;
+
+            function fail() {
+                canvas.style.display = 'none';
+            }
+
+            const gl = canvas.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false })
+                    || canvas.getContext('experimental-webgl', { antialias: false, alpha: false, premultipliedAlpha: false });
+            if (!gl) { fail(); return; }
+
+            const VERT = [
+                'attribute vec2 aPos;',
+                'varying vec2 vUv;',
+                'void main(){',
+                '  vUv = aPos * 0.5 + 0.5;',
+                '  gl_Position = vec4(aPos, 0.0, 1.0);',
+                '}'
+            ].join('\n');
+
+            const BLUR_FRAG = [
+                'precision mediump float;',
+                'varying vec2 vUv;',
+                'uniform sampler2D uTex;',
+                'uniform vec2 uStep;',
+                'uniform float uRatio;',
+                'uniform float uZoom;',
+                'uniform float uTime;',
+                'uniform float uWarp;',
+                'vec2 coverFit(vec2 uv){',
+                '  if (uRatio > 1.0) uv.y = (uv.y - 0.5) / uRatio + 0.5;',
+                '  else              uv.x = (uv.x - 0.5) * uRatio + 0.5;',
+                '  return (uv - 0.5) / uZoom + 0.5;',
+                '}',
+                'void main(){',
+                '  float t = uTime * 0.25;',
+                '  vec2 uv = coverFit(vUv) + vec2(sin(t), cos(t * 0.83)) * 0.012 * uWarp;',
+                '  vec4 c = vec4(0.0);',
+                '  c += texture2D(uTex, uv + uStep * -4.0) * 0.0162;',
+                '  c += texture2D(uTex, uv + uStep * -3.0) * 0.0540;',
+                '  c += texture2D(uTex, uv + uStep * -2.0) * 0.1216;',
+                '  c += texture2D(uTex, uv + uStep * -1.0) * 0.1945;',
+                '  c += texture2D(uTex, uv) * 0.2270;',
+                '  c += texture2D(uTex, uv + uStep *  1.0) * 0.1945;',
+                '  c += texture2D(uTex, uv + uStep *  2.0) * 0.1216;',
+                '  c += texture2D(uTex, uv + uStep *  3.0) * 0.0540;',
+                '  c += texture2D(uTex, uv + uStep *  4.0) * 0.0162;',
+                '  gl_FragColor = c;',
+                '}'
+            ].join('\n');
+
+            const FINAL_FRAG = [
+                'precision mediump float;',
+                'varying vec2 vUv;',
+                'uniform sampler2D uTex;',
+                'uniform vec2 uStep;',
+                'uniform float uTime;',
+                'uniform float uAspect;',
+                'uniform float uBright;',
+                'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
+                'void main(){',
+                '  vec4 c = vec4(0.0);',
+                '  c += texture2D(uTex, vUv + uStep * -4.0) * 0.0162;',
+                '  c += texture2D(uTex, vUv + uStep * -3.0) * 0.0540;',
+                '  c += texture2D(uTex, vUv + uStep * -2.0) * 0.1216;',
+                '  c += texture2D(uTex, vUv + uStep * -1.0) * 0.1945;',
+                '  c += texture2D(uTex, vUv) * 0.2270;',
+                '  c += texture2D(uTex, vUv + uStep *  1.0) * 0.1945;',
+                '  c += texture2D(uTex, vUv + uStep *  2.0) * 0.1216;',
+                '  c += texture2D(uTex, vUv + uStep *  3.0) * 0.0540;',
+                '  c += texture2D(uTex, vUv + uStep *  4.0) * 0.0162;',
+                '  vec3 col = c.rgb;',
+                '  float hi  = smoothstep(0.82, 1.0, sin((vUv.x + vUv.y) * 9.0 - uTime * 0.40));',
+                '  float hi2 = smoothstep(0.88, 1.0, sin((vUv.x - vUv.y) * 6.0 + uTime * 0.28));',
+                '  col += (hi + hi2) * 0.045;',
+                '  vec2 gp = vec2(vUv.x * uAspect, vUv.y) * 720.0;',
+                '  float n = hash(floor(gp) + floor(uTime * 4.0));',
+                '  col += (n - 0.5) * 0.02;',
+                '  col *= uBright;',
+                '  float v = distance(vUv, vec2(0.5));',
+                '  col *= 1.0 - smoothstep(0.3, 0.9, v) * 0.4;',
+                '  gl_FragColor = vec4(col, 1.0);',
+                '}'
+            ].join('\n');
+
+            function compile(type, src) {
+                const s = gl.createShader(type);
+                gl.shaderSource(s, src);
+                gl.compileShader(s);
+                if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+                    gl.deleteShader(s);
+                    return null;
+                }
+                return s;
+            }
+
+            function makeProgram(fragSrc) {
+                const vs = compile(gl.VERTEX_SHADER, VERT);
+                const fs = compile(gl.FRAGMENT_SHADER, fragSrc);
+                if (!vs || !fs) { if (vs) gl.deleteShader(vs); if (fs) gl.deleteShader(fs); return null; }
+                const p = gl.createProgram();
+                gl.attachShader(p, vs);
+                gl.attachShader(p, fs);
+                gl.bindAttribLocation(p, 0, 'aPos');
+                gl.linkProgram(p);
+                gl.deleteShader(vs);
+                gl.deleteShader(fs);
+                if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { gl.deleteProgram(p); return null; }
+                return p;
+            }
+
+            const blurProg = makeProgram(BLUR_FRAG);
+            const finalProg = makeProgram(FINAL_FRAG);
+            if (!blurProg || !finalProg) { fail(); return; }
+
+            // Fullscreen triangle
+            const buf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+            // Uniform locations
+            const bTex   = gl.getUniformLocation(blurProg, 'uTex');
+            const bStep  = gl.getUniformLocation(blurProg, 'uStep');
+            const bRatio = gl.getUniformLocation(blurProg, 'uRatio');
+            const bZoom  = gl.getUniformLocation(blurProg, 'uZoom');
+            const bTime  = gl.getUniformLocation(blurProg, 'uTime');
+            const bWarp  = gl.getUniformLocation(blurProg, 'uWarp');
+            const fTex    = gl.getUniformLocation(finalProg, 'uTex');
+            const fStep   = gl.getUniformLocation(finalProg, 'uStep');
+            const fTime   = gl.getUniformLocation(finalProg, 'uTime');
+            const fAspect = gl.getUniformLocation(finalProg, 'uAspect');
+            const fBright = gl.getUniformLocation(finalProg, 'uBright');
+
+            // Source texture (background.jpg)
+            const tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([8, 16, 32, 255]));
+
+            const img = new Image();
+            img.onload = function () {
+                gl.bindTexture(gl.TEXTURE_2D, tex);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            };
+            img.onerror = fail;
+            img.src = 'background.jpg';
+
+            // Half-resolution intermediate render target (cheap, wide blur)
+            const fbo = gl.createFramebuffer();
+            const fboTex = gl.createTexture();
+
+            const blurPx = 12;
+            let running = true;
+            const startTime = performance.now();
+
+            function resize() {
+                const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+                const w = Math.max(1, Math.round(overlay.clientWidth * dpr));
+                const h = Math.max(1, Math.round(overlay.clientHeight * dpr));
+                if (canvas.width !== w || canvas.height !== h) {
+                    canvas.width = w;
+                    canvas.height = h;
+                }
+            }
+
+            function makeTarget() {
+                const w = Math.max(1, canvas.width >> 1);
+                const h = Math.max(1, canvas.height >> 1);
+                gl.bindTexture(gl.TEXTURE_2D, fboTex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                return { w: w, h: h };
+            }
+
+            function frame() {
+                if (!running) return;
+                // Auto-stop once the gate is gone.
+                if (overlay.classList.contains('hidden') || !document.body.contains(overlay)) {
+                    running = false;
+                    return;
+                }
+                resize();
+                const target = makeTarget();
+                const t = (performance.now() - startTime) / 1000;
+
+                // Pass 1 — horizontal blur into the half-res FBO
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.viewport(0, 0, target.w, target.h);
+                gl.useProgram(blurProg);
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, tex);
+                gl.uniform1i(bTex, 0);
+                gl.uniform2f(bStep, blurPx / target.w, 0);
+                gl.uniform1f(bRatio, canvas.width / Math.max(1, canvas.height));
+                gl.uniform1f(bZoom, 1.1);
+                gl.uniform1f(bTime, t);
+                gl.uniform1f(bWarp, 1.0);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+                // Pass 2 — vertical blur into the screen, then gloss + grain
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.viewport(0, 0, canvas.width, canvas.height);
+                gl.useProgram(finalProg);
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, fboTex);
+                gl.uniform1i(fTex, 0);
+                gl.uniform2f(fStep, 0, blurPx / target.h);
+                gl.uniform1f(fTime, t);
+                gl.uniform1f(fAspect, canvas.width / Math.max(1, canvas.height));
+                gl.uniform1f(fBright, 0.82);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+                requestAnimationFrame(frame);
+            }
+
+            canvas.addEventListener('webglcontextlost', function (e) {
+                e.preventDefault();
+                running = false;
+                fail();
+            });
+
+            requestAnimationFrame(frame);
+        })();
+    </script>
+
+    <script>
+        // Safety net — a separate block so it still runs even if the main script
+        // threw early. If the enter gate never initialized (script error, blocked
+        // CDN, etc.), reveal the profile instead of leaving a frozen blur screen.
+        window.addEventListener('load', function () {
+            setTimeout(function () {
+                if (window.__enterGateReady) return;
+                document.body.classList.remove('pre-enter');
+                try { document.dispatchEvent(new Event('tufan:enter')); } catch (e) {}
+                var ov = document.getElementById('enter-overlay');
+                if (ov) {
+                    ov.classList.add('hidden');
+                    setTimeout(function () { try { ov.remove(); } catch (e) {} }, 900);
+                }
+            }, 2500);
+        });
     </script>
 </body>
 </html>
