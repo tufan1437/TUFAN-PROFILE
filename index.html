@@ -21,6 +21,7 @@
     <script src="vendor/tailwind.js"></script>
     <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
     <link rel="stylesheet" href="styles.css?v=2.0">
+    <link rel="preload" as="image" href="background.jpg">
     <noscript>
         <style>
             /* No JavaScript: show the profile straight away and hide the fog gate */
@@ -1338,7 +1339,7 @@
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([8, 16, 32, 255]));
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 206, 235, 255]));
 
             const img = new Image();
             img.onload = function () {
