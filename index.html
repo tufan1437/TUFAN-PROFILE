@@ -20,7 +20,7 @@
     </script>
     <script src="vendor/tailwind.js"></script>
     <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=2.3">
+    <link rel="stylesheet" href="styles.css?v=2.4">
     <link rel="preload" as="image" href="background.jpg">
     <noscript>
         <style>
@@ -41,7 +41,7 @@
 
     <!-- Enter gate: blurred overlay. A REAL click here counts as user activation,
          so we can start AUDIBLE playback immediately, then the blur dissolves. -->
-    <div id="enter-overlay" class="enter-overlay" role="button" tabindex="0" aria-label="Click to enter" style="opacity:0;">
+    <div id="enter-overlay" class="enter-overlay" role="button" tabindex="0" aria-label="Click to enter">
         <canvas id="enter-shader" aria-hidden="true"></canvas>
         <div class="enter-content">
             <span class="enter-title">Click to enter...</span>
@@ -1192,8 +1192,8 @@
         // GPU (GLSL) animated blur shader for the enter gate.
         // Renders background.jpg through a two-pass gaussian blur with a slow drift,
         // moving gloss streaks and a faint animated grain.
-        // If WebGL is missing or fails, the canvas is hidden and the CSS backdrop
-        // blur in styles.css takes over.
+        // If WebGL is missing or fails, the canvas is hidden and the CSS blur on the
+        // page background (styles.css) takes over.
         (function enterShader() {
             const overlay = document.getElementById('enter-overlay');
             const canvas = document.getElementById('enter-shader');
@@ -1344,23 +1344,13 @@
             // 1x1 placeholder only; we never draw until the real image is uploaded.
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 206, 235, 255]));
 
-            // Canvas starts invisible. The overlay fades in as soon as the tiny
-            // gate-blur.jpg placeholder is cached, then the animated shader
-            // canvas fades in on top once background.jpg is in GPU memory.
+            // Canvas starts invisible. The overlay itself is visible immediately —
+            // the real page background is blurred behind it via CSS — then the
+            // animated shader canvas fades in on top once background.jpg is in GPU.
             canvas.style.opacity = '0';
-            canvas.style.transition = 'opacity 0.35s ease';
+            canvas.style.transition = 'opacity 0.25s ease';
 
-            // Step 1: fade in the overlay once the tiny placeholder is ready.
-            const placeholder = new Image();
-            function showOverlay() {
-                overlay.style.opacity = '1';
-            }
-            placeholder.onload = showOverlay;
-            placeholder.onerror = showOverlay; // still show overlay on error
-            placeholder.src = 'gate-blur.jpg';
-            if (placeholder.complete) { showOverlay(); }
-
-            // Step 2: load the real background and start the shader animation.
+            // Load the real background and start the shader animation.
             const img = new Image();
             function onImageReady() {
                 gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -1468,12 +1458,6 @@
         // threw early. If the enter gate never initialized (script error, blocked
         // CDN, etc.), reveal the profile instead of leaving a frozen blur screen.
         window.addEventListener('load', function () {
-            // If the shader never revealed the overlay (failed/blocked), show it
-            // so the CSS ::before blurred photo is visible as the fallback.
-            setTimeout(function () {
-                var ov = document.getElementById('enter-overlay');
-                if (ov && ov.style.opacity === '0') ov.style.opacity = '1';
-            }, 1500);
             setTimeout(function () {
                 if (window.__enterGateReady) return;
                 document.body.classList.remove('pre-enter');

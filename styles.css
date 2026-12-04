@@ -211,7 +211,8 @@ body {
     top: -5%;
     left: -5%;
     animation: live-background 30s ease-in-out infinite alternate;
-    filter: brightness(var(--bg-brightness));
+    filter: brightness(var(--bg-brightness)) blur(0px) saturate(100%);
+    transition: filter 0.45s ease;
 }
 
 @keyframes live-background {
@@ -735,19 +736,7 @@ h1 {
     background: rgba(6, 12, 26, 0.35);
     opacity: 1;
     outline: none;
-    transition: opacity 0.9s ease, background 0.9s ease;
-}
-
-/* Pre-rendered blurred gate screenshot — tiny (10KB) so it paints instantly.
-   Replaced by the animated shader canvas once background.jpg is in GPU. */
-.enter-overlay::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background-image: url('gate-blur.jpg');
-    background-size: cover;
-    background-position: center;
+    transition: opacity 0.6s ease, background 0.6s ease;
 }
 
 /* WebGL shader canvas — fades in over the CSS blur once the texture is ready */
@@ -797,10 +786,15 @@ h1 {
    The profile + chrome stay hidden and frozen until
    the visitor clicks "Click to enter...".
    ================================================ */
-/* Body tone matches the gate-blur placeholder so there's no blue flash
-   before the overlay fades in. */
+/* Body tone matches the blurred gate so there's no blue flash
+   before the overlay paints. */
 body.pre-enter {
     background-color: #4a6680;
+}
+/* Blur the ACTUAL page background behind the gate — no image, no screenshot.
+   background.jpg is preloaded in <head>, so this shows instantly. */
+body.pre-enter .background-image {
+    filter: brightness(var(--bg-brightness)) blur(25px) saturate(160%);
 }
 body.pre-enter main {
     opacity: 0;
