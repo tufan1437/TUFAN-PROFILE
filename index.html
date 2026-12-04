@@ -20,7 +20,7 @@
     </script>
     <script src="vendor/tailwind.js"></script>
     <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=2.2">
+    <link rel="stylesheet" href="styles.css?v=2.3">
     <link rel="preload" as="image" href="background.jpg">
     <noscript>
         <style>
@@ -1344,17 +1344,25 @@
             // 1x1 placeholder only; we never draw until the real image is uploaded.
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 206, 235, 255]));
 
-            // Canvas starts invisible; the overlay (with its CSS ::before
-            // blurred photo) fades in first once the image is cached,
-            // then the animated shader canvas fades in on top.
+            // Canvas starts invisible. The overlay fades in as soon as the tiny
+            // gate-blur.jpg placeholder is cached, then the animated shader
+            // canvas fades in on top once background.jpg is in GPU memory.
             canvas.style.opacity = '0';
             canvas.style.transition = 'opacity 0.35s ease';
 
+            // Step 1: fade in the overlay once the tiny placeholder is ready.
+            const placeholder = new Image();
+            function showOverlay() {
+                overlay.style.opacity = '1';
+            }
+            placeholder.onload = showOverlay;
+            placeholder.onerror = showOverlay; // still show overlay on error
+            placeholder.src = 'gate-blur.jpg';
+            if (placeholder.complete) { showOverlay(); }
+
+            // Step 2: load the real background and start the shader animation.
             const img = new Image();
             function onImageReady() {
-                // Image is in the browser cache, so the overlay's ::before
-                // background-image will paint instantly. Fade the overlay in.
-                overlay.style.opacity = '1';
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
                 try {

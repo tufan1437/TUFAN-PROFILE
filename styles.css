@@ -738,31 +738,16 @@ h1 {
     transition: opacity 0.9s ease, background 0.9s ease;
 }
 
-/* Blurred background photo — shows immediately (no WebGL needed),
-   matched to the shader output (blur strength, saturate, brightness,
-   vignette) so the shader fade-in is invisible. */
+/* Pre-rendered blurred gate screenshot — tiny (10KB) so it paints instantly.
+   Replaced by the animated shader canvas once background.jpg is in GPU. */
 .enter-overlay::before {
-    content: '';
-    position: absolute;
-    inset: -12%;
-    z-index: 0;
-    background-image: url('background.jpg');
-    background-size: cover;
-    background-position: center;
-    filter: blur(40px) saturate(1.6) brightness(0.82);
-    transform: scale(1.06);
-}
-
-/* Vignette overlay matching the shader's edge darkening */
-.enter-overlay::after {
     content: '';
     position: absolute;
     inset: 0;
     z-index: 0;
-    background: radial-gradient(ellipse at center,
-                rgba(0, 0, 0, 0) 30%,
-                rgba(0, 0, 0, 0.4) 90%);
-    pointer-events: none;
+    background-image: url('gate-blur.jpg');
+    background-size: cover;
+    background-position: center;
 }
 
 /* WebGL shader canvas — fades in over the CSS blur once the texture is ready */
@@ -812,6 +797,11 @@ h1 {
    The profile + chrome stay hidden and frozen until
    the visitor clicks "Click to enter...".
    ================================================ */
+/* Body tone matches the gate-blur placeholder so there's no blue flash
+   before the overlay fades in. */
+body.pre-enter {
+    background-color: #4a6680;
+}
 body.pre-enter main {
     opacity: 0;
     visibility: hidden;
