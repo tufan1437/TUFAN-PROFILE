@@ -1339,16 +1339,32 @@
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            // 1x1 placeholder only; we never draw until the real image is uploaded.
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 206, 235, 255]));
 
+            // Keep the canvas transparent until the real texture is ready,
+            // so the CSS backdrop-filter blur (of the actual background)
+            // shows through — no seed-color flash.
+            canvas.style.opacity = '0';
+            canvas.style.transition = 'opacity 0.35s ease';
+
             const img = new Image();
-            img.onload = function () {
+            function onImageReady() {
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-            };
+                try {
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+                } catch (e) { fail(); return; }
+                // Real texture is in GPU memory — reveal canvas and start animating.
+                canvas.style.opacity = '1';
+                requestAnimationFrame(frame);
+            }
+            img.onload = onImageReady;
             img.onerror = fail;
             img.src = 'background.jpg';
+            // If the image was already cached, onload may have fired synchronously
+            // before we attached the handler — guard against that.
+            if (img.complete && img.naturalWidth > 0) { onImageReady(); }
 
             // Half-resolution intermediate render target (cheap, wide blur)
             const fbo = gl.createFramebuffer();
@@ -1430,7 +1446,7 @@
                 fail();
             });
 
-            requestAnimationFrame(frame);
+            // Render loop starts inside onImageReady() once the real texture is uploaded.
         })();
     </script>
 
