@@ -1323,6 +1323,13 @@ body:not(.pre-enter) #ambient-fx {
     border-color: rgba(var(--accent-rgb), 0.55);
     box-shadow: 0 0 22px -6px rgba(var(--accent-rgb), 0.6);
 }
+/* While the owner page is open, lift the real music control (top-left of the
+   site) above this full-page overlay so it stays visible and usable, and nudge
+   the header across on narrower screens so nothing collides. */
+body.owner-open .audio-control { z-index: 120; }
+@media (max-width: 76rem) {
+    body.owner-open .owner-topbar { padding-left: 4.75rem; }
+}
 
 /* Login hero — fills the page height so it reads as a full page */
 .owner-login-hero {

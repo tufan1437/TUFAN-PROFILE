@@ -20,7 +20,7 @@
     </script>
     <script src="vendor/tailwind.js"></script>
     <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=3.3">
+    <link rel="stylesheet" href="styles.css?v=3.5">
     <link rel="preload" as="image" href="background-blur.jpg" fetchpriority="high">
     <link rel="preload" as="image" href="background.jpg">
     <noscript>
@@ -1704,16 +1704,33 @@
                     .filter(function (e) { return e && typeof e.msg === 'string'; })
                     .sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
             }
+            // Collect every owner reply for one message: the newer `replies`
+            // list plus the older single `reply` field, oldest first.
+            function repliesOf(e) {
+                const out = [];
+                if (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim()) {
+                    out.push({ text: e.reply.text, ts: e.reply.ts || 0 });
+                }
+                const r = e.replies;
+                if (r && typeof r === 'object') {
+                    Object.keys(r).forEach(function (k) {
+                        const v = r[k];
+                        if (v && typeof v.text === 'string' && v.text.trim()) out.push({ text: v.text, ts: v.ts || 0 });
+                    });
+                }
+                out.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+                return out;
+            }
             function render(entries) {
                 if (!entries.length) {
                     listEl.innerHTML = '<div class="gb-empty">No messages yet — be the first!</div>';
                     return;
                 }
                 listEl.innerHTML = entries.slice(0, 60).map(function (e) {
-                    const rep = (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim())
-                        ? '<div class="gb-reply"><span class="gb-reply-label"><i class="fas fa-reply"></i> TUFAN</span>' +
-                          esc(e.reply.text.slice(0, 140)) + '</div>'
-                        : '';
+                    const rep = repliesOf(e).map(function (r) {
+                        return '<div class="gb-reply"><span class="gb-reply-label"><i class="fas fa-reply"></i> TUFAN</span>' +
+                            esc(String(r.text).slice(0, 140)) + '</div>';
+                    }).join('');
                     return '<div class="gb-item"><div class="gb-item-top"><span class="gb-item-name">' +
                         esc(String(e.name || 'Guest').slice(0, 20)) + '</span><span class="gb-item-ts">' +
                         esc(ago(e.ts)) + '</span></div><div class="gb-item-msg">' +
@@ -2020,6 +2037,24 @@
             function isLogged() { try { return sessionStorage.getItem(FLAG) === '1'; } catch (e) { return false; } }
             function setLogged(v) { try { v ? sessionStorage.setItem(FLAG, '1') : sessionStorage.removeItem(FLAG); } catch (e) {} }
 
+            // Collect every reply for one message: the newer `replies` list plus
+            // the older single `reply` field, oldest first.
+            function repliesOf(e) {
+                const out = [];
+                if (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim()) {
+                    out.push({ text: e.reply.text, ts: e.reply.ts || 0 });
+                }
+                const r = e.replies;
+                if (r && typeof r === 'object') {
+                    Object.keys(r).forEach(function (k) {
+                        const v = r[k];
+                        if (v && typeof v.text === 'string' && v.text.trim()) out.push({ text: v.text, ts: v.ts || 0 });
+                    });
+                }
+                out.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+                return out;
+            }
+
             function showLogin() { loginView.hidden = false; dashView.hidden = true; }
             function showDash() { loginView.hidden = true; dashView.hidden = false; }
 
@@ -2029,6 +2064,8 @@
                 page.classList.add('show');
                 page.setAttribute('aria-hidden', 'false');
                 document.body.style.overflow = 'hidden';
+                // Keep the real music control visible above this page (see styles.css)
+                document.body.classList.add('owner-open');
                 if (isLogged()) { showDash(); load(); }
                 else { errEl.textContent = ''; showLogin(); }
                 setTimeout(function () {
@@ -2042,6 +2079,7 @@
                 page.classList.remove('show');
                 page.setAttribute('aria-hidden', 'true');
                 document.body.style.overflow = '';
+                document.body.classList.remove('owner-open');
             }
 
             loginForm.addEventListener('submit', function (e) {
@@ -2094,16 +2132,15 @@
                 });
                 listEl.innerHTML = groups.map(function (g) {
                     const msgs = g.items.map(function (e) {
-                        const reply = (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim())
-                            ? '<div class="owner-reply"><span class="owner-reply-tag"><i class="fas fa-reply"></i> You replied</span>' +
-                              esc(e.reply.text.slice(0, 200)) + '</div>'
-                            : '';
+                        const reps = repliesOf(e).map(function (r) {
+                            return '<div class="owner-reply"><span class="owner-reply-tag"><i class="fas fa-reply"></i> You replied</span>' +
+                                esc(String(r.text).slice(0, 200)) + '</div>';
+                        }).join('');
                         return '<div class="owner-msg">' +
                             '<div class="owner-msg-msg">' + esc(String(e.msg || '').slice(0, 300)) + '</div>' +
-                            '<div class="owner-msg-ts">' + esc(ago(e.ts)) + '</div>' + reply +
+                            '<div class="owner-msg-ts">' + esc(ago(e.ts)) + '</div>' + reps +
                             '<form class="owner-reply-form" data-key="' + esc(e._k) + '">' +
-                            '<input class="gb-input owner-reply-input" type="text" maxlength="200" placeholder="Write a reply…" value="' +
-                            (e.reply && typeof e.reply.text === 'string' ? esc(e.reply.text.slice(0, 200)) : '') + '">' +
+                            '<input class="gb-input owner-reply-input" type="text" maxlength="200" placeholder="Write a reply…">' +
                             '<button type="submit" class="gb-send" title="Send reply"><i class="fas fa-paper-plane"></i></button>' +
                             '</form></div>';
                     }).join('');
@@ -2117,29 +2154,27 @@
                 const input = form.querySelector('.owner-reply-input');
                 const btn = form.querySelector('.gb-send');
                 if (btn) btn.disabled = true;
-                const url = DB + ENTRIES.replace(/\.json$/, '/' + encodeURIComponent(key) + '/reply.json');
+                // Each reply is POSTed under .../replies so a message can hold many.
+                const url = DB + ENTRIES.replace(/\.json$/, '/' + encodeURIComponent(key) + '/replies.json');
                 try {
                     const r = await fetch(url, {
-                        method: 'PUT',
+                        method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text: text, ts: Date.now() }),
                         cache: 'no-store'
                     });
                     if (!r.ok) throw new Error('failed');
-                    // reflect the reply inline right away
+                    // append the new reply to the thread right away
                     const msg = form.closest('.owner-msg');
                     if (msg) {
-                        let rep = msg.querySelector('.owner-reply');
-                        if (!rep) {
-                            rep = document.createElement('div');
-                            rep.className = 'owner-reply';
-                            form.parentNode.insertBefore(rep, form);
-                        }
+                        const rep = document.createElement('div');
+                        rep.className = 'owner-reply';
                         rep.innerHTML = '<span class="owner-reply-tag"><i class="fas fa-reply"></i> You replied</span>' + esc(text);
+                        form.parentNode.insertBefore(rep, form);
                     }
-                    if (input) input.value = text;
+                    if (input) input.value = '';
                 } catch (e) {
-                    if (input) { input.value = text; input.focus(); }
+                    if (input) input.focus();
                 } finally {
                     if (btn) btn.disabled = false;
                 }
