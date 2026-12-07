@@ -1253,6 +1253,236 @@ body:not(.pre-enter) #ambient-fx {
     color: #ffffff !important;
 }
 
+/* ================================================
+   👤 OWNER CONSOLE — full-page area (open with Shift+O)
+   ================================================ */
+.owner-page {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: clamp(1rem, 3.5vw, 2.5rem);
+    background:
+        radial-gradient(circle at 15% 0%, rgba(var(--accent-rgb), 0.10) 0%, transparent 45%),
+        rgba(8, 12, 24, 0.62);
+    -webkit-backdrop-filter: blur(26px) saturate(1.15);
+    backdrop-filter: blur(26px) saturate(1.15);
+    opacity: 0;
+}
+.owner-page.show {
+    display: block;
+    animation: ownerPageIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes ownerPageIn { from { opacity: 0; } to { opacity: 1; } }
+
+.owner-shell {
+    width: 100%;
+    max-width: 66rem;
+    min-height: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(1rem, 2.5vw, 1.75rem);
+}
+.owner-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.owner-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.95rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: var(--text-glow-accent);
+}
+.owner-brand i { color: var(--accent); font-size: 1.1rem; }
+.owner-topbar-actions { display: inline-flex; gap: 0.5rem; }
+.owner-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.8rem;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--card-border);
+    color: #fff;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+.owner-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(var(--accent-rgb), 0.55);
+    box-shadow: 0 0 22px -6px rgba(var(--accent-rgb), 0.6);
+}
+
+/* Login hero — fills the page height so it reads as a full page */
+.owner-login-hero {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.owner-login-card {
+    width: min(28rem, 100%);
+    padding: clamp(1.6rem, 4vw, 2.6rem);
+    border-radius: 1.75rem;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-shadow-1), var(--card-shadow-2);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    text-align: center;
+}
+.owner-login-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 900;
+    color: #fff;
+    margin-bottom: 0.5rem;
+}
+.owner-login-title i { color: var(--accent); }
+.owner-login-sub {
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.62);
+    margin-bottom: 1.4rem;
+}
+
+/* Dashboard */
+.owner-dash { flex: 1; }
+.owner-dash-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+}
+.owner-dash-title {
+    font-size: 1.15rem;
+    font-weight: 900;
+    color: #fff;
+    margin: 0;
+}
+.owner-login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+.owner-login-form .gb-input { width: 100%; }
+.owner-login-submit {
+    width: 100%;
+    height: 2.6rem;
+    margin-top: 0.2rem;
+}
+.owner-login-err {
+    min-height: 1rem;
+    margin-top: 0.6rem;
+    font-size: 0.74rem;
+    color: #fb7185;
+    text-align: center;
+}
+.owner-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+.owner-user {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.035);
+    border-radius: 1rem;
+    padding: 0.8rem;
+}
+.owner-user-name {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #fff;
+    margin-bottom: 0.6rem;
+}
+.owner-user-count {
+    margin-left: auto;
+    font-size: 0.62rem;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 0.1rem 0.5rem;
+}
+.owner-msg {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 0.6rem 0;
+}
+.owner-msg:first-child { border-top: none; padding-top: 0; }
+.owner-msg-msg {
+    font-size: 0.8rem;
+    color: rgba(255, 255, 255, 0.9);
+    word-break: break-word;
+}
+.owner-msg-ts {
+    font-size: 0.62rem;
+    color: rgba(255, 255, 255, 0.35);
+    margin-top: 0.1rem;
+}
+.owner-reply {
+    margin-top: 0.4rem;
+    font-size: 0.76rem;
+    color: rgba(255, 255, 255, 0.85);
+    background: rgba(var(--accent-rgb), 0.12);
+    border-left: 2px solid rgba(var(--accent-rgb), 0.7);
+    border-radius: 0 0.6rem 0.6rem 0;
+    padding: 0.4rem 0.6rem;
+    word-break: break-word;
+}
+.owner-reply-tag {
+    display: block;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-rgb), 0.9);
+    margin-bottom: 0.15rem;
+}
+.owner-reply-form {
+    display: flex;
+    gap: 0.45rem;
+    margin-top: 0.5rem;
+}
+.owner-reply-input { flex: 1 1 auto; }
+.owner-reply-form .gb-send { width: 2.4rem; }
+
+/* Owner reply shown on the public guestbook */
+.gb-reply {
+    margin-top: 0.4rem;
+    font-size: 0.74rem;
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(var(--accent-rgb), 0.14);
+    border-left: 2px solid rgba(var(--accent-rgb), 0.75);
+    border-radius: 0 0.6rem 0.6rem 0;
+    padding: 0.35rem 0.55rem;
+    word-break: break-word;
+}
+.gb-reply-label {
+    display: block;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-rgb), 0.95);
+    margin-bottom: 0.12rem;
+}
+
 /* Respect reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
     .aurora-blob { animation: none !important; }

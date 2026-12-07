@@ -20,7 +20,7 @@
     </script>
     <script src="vendor/tailwind.js"></script>
     <link rel="stylesheet" href="vendor/font-awesome/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=3.1">
+    <link rel="stylesheet" href="styles.css?v=3.3">
     <link rel="preload" as="image" href="background-blur.jpg" fetchpriority="high">
     <link rel="preload" as="image" href="background.jpg">
     <noscript>
@@ -360,6 +360,45 @@
             </div>
         </div><!-- /profile-container -->
     </main>
+
+    <!-- Owner console — a full-page area over the site. Open with Shift+O. -->
+    <div id="owner-page" class="owner-page" aria-hidden="true">
+        <div class="owner-shell">
+            <div class="owner-topbar">
+                <div class="owner-brand">
+                    <i class="fas fa-user-shield"></i>
+                    <span>Owner Console</span>
+                </div>
+                <div class="owner-topbar-actions">
+                    <button id="owner-refresh" type="button" class="owner-icon-btn" title="Refresh messages"><i class="fas fa-sync"></i></button>
+                    <button id="owner-close" type="button" class="owner-icon-btn" title="Close (Esc)"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+
+            <!-- Login view -->
+            <div id="owner-login" class="owner-login-hero">
+                <div class="owner-login-card">
+                    <span class="owner-login-title"><i class="fas fa-lock"></i> Restricted area</span>
+                    <p class="owner-login-sub">Sign in to read the guestbook messages and reply to visitors.</p>
+                    <form id="owner-login-form" class="owner-login-form" autocomplete="off">
+                        <input id="owner-user" class="gb-input" type="text" placeholder="Username" autocomplete="username" maxlength="40">
+                        <input id="owner-pass" class="gb-input" type="password" placeholder="Password" autocomplete="current-password" maxlength="60">
+                        <button type="submit" class="gb-send owner-login-submit" title="Sign in"><i class="fas fa-sign-in-alt"></i></button>
+                    </form>
+                    <div id="owner-login-err" class="owner-login-err"></div>
+                </div>
+            </div>
+
+            <!-- Dashboard view -->
+            <div id="owner-dash" class="owner-dash" hidden>
+                <div class="owner-dash-head">
+                    <h2 class="owner-dash-title">Guestbook messages</h2>
+                    <span id="owner-dash-count" class="owner-user-count">0</span>
+                </div>
+                <div id="owner-list" class="owner-list"><div class="gb-empty">Loading…</div></div>
+            </div>
+        </div>
+    </div>
 
     <script src="vendor/particles.min.js"></script>
     <script>
@@ -1671,10 +1710,14 @@
                     return;
                 }
                 listEl.innerHTML = entries.slice(0, 60).map(function (e) {
+                    const rep = (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim())
+                        ? '<div class="gb-reply"><span class="gb-reply-label"><i class="fas fa-reply"></i> TUFAN</span>' +
+                          esc(e.reply.text.slice(0, 140)) + '</div>'
+                        : '';
                     return '<div class="gb-item"><div class="gb-item-top"><span class="gb-item-name">' +
                         esc(String(e.name || 'Guest').slice(0, 20)) + '</span><span class="gb-item-ts">' +
                         esc(ago(e.ts)) + '</span></div><div class="gb-item-msg">' +
-                        esc(String(e.msg || '').slice(0, 140)) + '</div></div>';
+                        esc(String(e.msg || '').slice(0, 140)) + '</div>' + rep + '</div>';
                 }).join('');
             }
 
@@ -1927,6 +1970,207 @@
 
             // keep the pin accurate if the window is resized while open
             window.addEventListener('resize', function () { if (open) pinCard(); });
+        })();
+
+        /* ============================================================
+         *  5) OWNER CONSOLE (full page)
+         *     Press Shift+O anywhere to open a full-screen area.
+         *     It asks for a username + password, then shows every
+         *     guestbook message grouped per visitor, with a reply box
+         *     on each individual message. Replies are written back to
+         *     /guestbook/entries/<key>/reply so visitors see them.
+         * ============================================================ */
+        (function ownerConsole() {
+            const DB = 'https://tufan-profile-default-rtdb.asia-southeast1.firebasedatabase.app';
+            const ENTRIES = '/guestbook/entries.json';
+            const OWNER_USER = 'tufan';
+            const OWNER_PASS = 'tufan';
+            const FLAG = 'tufan_owner_v1';
+
+            const page = document.getElementById('owner-page');
+            const loginView = document.getElementById('owner-login');
+            const dashView = document.getElementById('owner-dash');
+            const loginForm = document.getElementById('owner-login-form');
+            const userEl = document.getElementById('owner-user');
+            const passEl = document.getElementById('owner-pass');
+            const errEl = document.getElementById('owner-login-err');
+            const listEl = document.getElementById('owner-list');
+            const countEl = document.getElementById('owner-dash-count');
+            const refreshBtn = document.getElementById('owner-refresh');
+            const closeBtn = document.getElementById('owner-close');
+            if (!page || !loginView || !dashView || !loginForm || !listEl) return;
+
+            let isOpen = false;
+            let remoteOk = true;
+
+            function esc(s) {
+                return String(s).replace(/[&<>"']/g, function (c) {
+                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+                });
+            }
+            function ago(ts) {
+                if (!ts) return '';
+                const m = Math.floor((Date.now() - ts) / 60000);
+                if (m < 1) return 'just now';
+                if (m < 60) return m + 'm ago';
+                const h = Math.floor(m / 60);
+                if (h < 24) return h + 'h ago';
+                return Math.floor(h / 24) + 'd ago';
+            }
+            function isLogged() { try { return sessionStorage.getItem(FLAG) === '1'; } catch (e) { return false; } }
+            function setLogged(v) { try { v ? sessionStorage.setItem(FLAG, '1') : sessionStorage.removeItem(FLAG); } catch (e) {} }
+
+            function showLogin() { loginView.hidden = false; dashView.hidden = true; }
+            function showDash() { loginView.hidden = true; dashView.hidden = false; }
+
+            function open() {
+                if (isOpen) return;
+                isOpen = true;
+                page.classList.add('show');
+                page.setAttribute('aria-hidden', 'false');
+                document.body.style.overflow = 'hidden';
+                if (isLogged()) { showDash(); load(); }
+                else { errEl.textContent = ''; showLogin(); }
+                setTimeout(function () {
+                    if (isLogged()) { if (refreshBtn) refreshBtn.focus(); }
+                    else if (userEl) userEl.focus();
+                }, 80);
+            }
+            function close() {
+                if (!isOpen) return;
+                isOpen = false;
+                page.classList.remove('show');
+                page.setAttribute('aria-hidden', 'true');
+                document.body.style.overflow = '';
+            }
+
+            loginForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                const u = (userEl.value || '').trim();
+                const p = passEl.value || '';
+                if (u === OWNER_USER && p === OWNER_PASS) {
+                    setLogged(true);
+                    errEl.textContent = '';
+                    passEl.value = '';
+                    showDash();
+                    load();
+                } else {
+                    errEl.textContent = 'Incorrect username or password.';
+                    if (passEl.select) passEl.select();
+                }
+            });
+
+            async function load() {
+                listEl.innerHTML = '<div class="gb-empty">Loading…</div>';
+                let data = {};
+                if (remoteOk) {
+                    try {
+                        const r = await fetch(DB + ENTRIES + '?t=' + Date.now(), { cache: 'no-store' });
+                        if (r.ok) data = (await r.json()) || {};
+                        else if (r.status >= 400 && r.status < 500) remoteOk = false;
+                    } catch (e) { remoteOk = false; }
+                }
+                const entries = Object.keys(data || {})
+                    .map(function (k) { return Object.assign({ _k: k }, data[k] || {}); })
+                    .filter(function (e) { return e && typeof e.msg === 'string'; })
+                    .sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+                render(entries);
+            }
+
+            function render(entries) {
+                if (countEl) countEl.textContent = String(entries.length);
+                if (!entries.length) {
+                    listEl.innerHTML = '<div class="gb-empty">No messages yet.</div>';
+                    return;
+                }
+                // group messages by visitor name (one card per user)
+                const groups = [];
+                const seen = {};
+                entries.forEach(function (e) {
+                    const name = String(e.name || 'Guest').slice(0, 20);
+                    let g = seen[name];
+                    if (!g) { g = { name: name, items: [] }; seen[name] = g; groups.push(g); }
+                    g.items.push(e);
+                });
+                listEl.innerHTML = groups.map(function (g) {
+                    const msgs = g.items.map(function (e) {
+                        const reply = (e.reply && typeof e.reply.text === 'string' && e.reply.text.trim())
+                            ? '<div class="owner-reply"><span class="owner-reply-tag"><i class="fas fa-reply"></i> You replied</span>' +
+                              esc(e.reply.text.slice(0, 200)) + '</div>'
+                            : '';
+                        return '<div class="owner-msg">' +
+                            '<div class="owner-msg-msg">' + esc(String(e.msg || '').slice(0, 300)) + '</div>' +
+                            '<div class="owner-msg-ts">' + esc(ago(e.ts)) + '</div>' + reply +
+                            '<form class="owner-reply-form" data-key="' + esc(e._k) + '">' +
+                            '<input class="gb-input owner-reply-input" type="text" maxlength="200" placeholder="Write a reply…" value="' +
+                            (e.reply && typeof e.reply.text === 'string' ? esc(e.reply.text.slice(0, 200)) : '') + '">' +
+                            '<button type="submit" class="gb-send" title="Send reply"><i class="fas fa-paper-plane"></i></button>' +
+                            '</form></div>';
+                    }).join('');
+                    return '<div class="owner-user"><div class="owner-user-name">' +
+                        '<i class="fas fa-user"></i>' + esc(g.name) +
+                        '<span class="owner-user-count">' + g.items.length + '</span></div>' + msgs + '</div>';
+                }).join('');
+            }
+
+            async function sendReply(form, key, text) {
+                const input = form.querySelector('.owner-reply-input');
+                const btn = form.querySelector('.gb-send');
+                if (btn) btn.disabled = true;
+                const url = DB + ENTRIES.replace(/\.json$/, '/' + encodeURIComponent(key) + '/reply.json');
+                try {
+                    const r = await fetch(url, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ text: text, ts: Date.now() }),
+                        cache: 'no-store'
+                    });
+                    if (!r.ok) throw new Error('failed');
+                    // reflect the reply inline right away
+                    const msg = form.closest('.owner-msg');
+                    if (msg) {
+                        let rep = msg.querySelector('.owner-reply');
+                        if (!rep) {
+                            rep = document.createElement('div');
+                            rep.className = 'owner-reply';
+                            form.parentNode.insertBefore(rep, form);
+                        }
+                        rep.innerHTML = '<span class="owner-reply-tag"><i class="fas fa-reply"></i> You replied</span>' + esc(text);
+                    }
+                    if (input) input.value = text;
+                } catch (e) {
+                    if (input) { input.value = text; input.focus(); }
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            }
+
+            listEl.addEventListener('submit', function (ev) {
+                const form = ev.target && ev.target.closest ? ev.target.closest('.owner-reply-form') : null;
+                if (!form) return;
+                ev.preventDefault();
+                const key = form.getAttribute('data-key');
+                const input = form.querySelector('.owner-reply-input');
+                const text = (input && input.value || '').trim().slice(0, 200);
+                if (!key) return;
+                if (!text) { if (input) input.focus(); return; }
+                sendReply(form, key, text);
+            });
+
+            if (closeBtn) closeBtn.addEventListener('click', close);
+            if (refreshBtn) refreshBtn.addEventListener('click', function () { if (isLogged()) load(); });
+
+            document.addEventListener('keydown', function (e) {
+                if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'O' || e.key === 'o')) {
+                    const t = e.target;
+                    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+                    if (typing) return;
+                    e.preventDefault();
+                    if (isOpen) close(); else open();
+                    return;
+                }
+                if (e.key === 'Escape' && isOpen) close();
+            });
         })();
     </script>
 
