@@ -623,24 +623,25 @@
         })();
 
         /* ============================================================
-         *  VIEW COUNTER — Abacus (free, no signup, no lifetime limit)
-         *  Service: https://abacus.jasoncameron.dev
+         *  VIEW COUNTER — Firebase Realtime Database (free Spark plan)
+         *  The DB URL is public; security rules only allow +1 increments.
          *  Counts a visitor once; the same visitor is counted again only
          *  after 7 days. The displayed number keeps the 1,377 head-start
          *  and grows with real visits.
          * ============================================================ */
         (async function viewCounter() {
             /* ---------------- CONFIG ---------------- */
-            const API = 'https://abacus.jasoncameron.dev';
-            const NAMESPACE = 'tufanprofile-qzz-io';
-            const COUNTER_KEY = 'views';
+            const DB_URL = 'https://tufan-profile-default-rtdb.asia-southeast1.firebasedatabase.app';
+            const COUNTER_PATH = '/counters/views.json';
             const BASE_START = 1377;                          // head-start added to real visits
             const REPEAT_AFTER_MS = 7 * 24 * 60 * 60 * 1000;  // count the same person again after 7 days
-            const VISIT_TS_KEY = 'tufan_visit_ts_v4';
-            const CACHED_TOTAL_KEY = 'tufan_cached_total_v4';
+            const VISIT_TS_KEY = 'tufan_visit_ts_v5';
+            const CACHED_TOTAL_KEY = 'tufan_cached_total_v5';
 
             const viewEl = document.getElementById('view-count');
             if (!viewEl) return;
+
+            const url = DB_URL + COUNTER_PATH;
 
             function show(raw) {
                 const n = Math.max(0, Math.floor(raw || 0));
@@ -666,36 +667,50 @@
             // Instant paint from cache so the number never flashes empty.
             show(readCache());
 
-            async function callApi(path) {
-                const ctrl = new AbortController();
-                const timer = setTimeout(() => ctrl.abort(), 9000);
-                try {
-                    const r = await fetch(API + path, { cache: 'no-store', signal: ctrl.signal });
-                    if (r.status === 404) return 0;           // counter not created yet
-                    if (!r.ok) throw new Error('http ' + r.status);
-                    const data = await r.json();
-                    const v = parseInt(data && data.value, 10);
-                    if (!Number.isFinite(v)) throw new Error('bad payload');
-                    return v;
-                } finally {
-                    clearTimeout(timer);
+            // Read-only: returns the current count (0 if the node is empty).
+            async function getCount() {
+                const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+                if (!r.ok) throw new Error('http ' + r.status);
+                const v = await r.json();
+                return typeof v === 'number' ? v : 0;
+            }
+
+            // Increment by writing old+1 (the DB rule only accepts an exact +1).
+            // Retries in case another visitor incremented in between.
+            async function increment(tries) {
+                for (let i = 0; i < tries; i++) {
+                    const next = (await getCount()) + 1;
+                    const r = await fetch(url, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: String(next),
+                        cache: 'no-store'
+                    });
+                    if (r.ok) {
+                        const v = await r.json();
+                        return typeof v === 'number' ? v : next;
+                    }
                 }
+                throw new Error('increment failed');
             }
 
             const now = Date.now();
             const shouldCount = (now - readLastVisit()) > REPEAT_AFTER_MS;
 
             try {
-                // /hit increments and returns the new value; /get only reads it.
-                const raw = await callApi(
-                    (shouldCount ? '/hit/' : '/get/') + NAMESPACE + '/' + COUNTER_KEY
-                );
-                if (shouldCount) writeLastVisit(now);
-                const finalRaw = (!shouldCount && raw === 0) ? readCache() : raw;
-                show(finalRaw);
-                if (finalRaw > 0) writeCache(finalRaw);
+                if (shouldCount) {
+                    const v = await increment(3);
+                    writeLastVisit(now);
+                    show(v);
+                    writeCache(v);
+                } else {
+                    const v = await getCount();
+                    const finalRaw = v > 0 ? v : readCache();
+                    show(finalRaw);
+                    if (finalRaw > 0) writeCache(finalRaw);
+                }
             } catch (e) {
-                console.warn('[counter] Abacus unreachable — showing cached value.', e && e.message);
+                console.warn('[counter] Firebase unreachable — showing cached value.', e && e.message);
                 show(readCache());
             }
         })();
