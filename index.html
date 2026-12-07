@@ -623,156 +623,80 @@
         })();
 
         /* ============================================================
-         *  PRODUCTION UNIQUE-VISITOR COUNTER
-         *  Architecture:
-         *    Frontend (index.html) → Supabase Postgres REST API
-         *    DB = source of truth. localStorage = identity + UI cache ONLY.
-         *
-         *  SETUP: Create a free Supabase project, run the SQL init
-         *  from the instructions, then paste your URL + anon key below.
+         *  VIEW COUNTER — Abacus (free, no signup, no lifetime limit)
+         *  Service: https://abacus.jasoncameron.dev
+         *  Counts a visitor once; the same visitor is counted again only
+         *  after 7 days. The displayed number keeps the 1,377 head-start
+         *  and grows with real visits.
          * ============================================================ */
         (async function viewCounter() {
             /* ---------------- CONFIG ---------------- */
-            const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtraHFlbXprbWpkdnNkemt3ZXpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc5ODYxNTYsImV4cCI6MjEwMzU2MjE1Nn0.OHks5MSoiExZiwXUHcl2MUHzAxDJkpBxoVPvtT-gz2Y';
-            const BASE_START = 1377;
-            const VISITOR_ID_KEY = 'tufan_visitor_uuid_v3';
-            const CACHED_TOTAL_KEY = 'tufan_cached_total_v3';
+            const API = 'https://abacus.jasoncameron.dev';
+            const NAMESPACE = 'tufanprofile-qzz-io';
+            const COUNTER_KEY = 'views';
+            const BASE_START = 1377;                          // head-start added to real visits
+            const REPEAT_AFTER_MS = 7 * 24 * 60 * 60 * 1000;  // count the same person again after 7 days
+            const VISIT_TS_KEY = 'tufan_visit_ts_v4';
+            const CACHED_TOTAL_KEY = 'tufan_cached_total_v4';
 
-            /* ★★★ AUTO-DETECT PROJECT REF FROM THE ANON JWT — 100% NO TYPOS ★★★
-               The JWT payload always contains the exact "ref" (project id) that the
-               anon key was issued for. This eliminates ALL possible URL typos.  */
-            let SUPABASE_PROJECT_REF = '';
-            try {
-                const jwtPayloadB64 = SUPABASE_ANON_KEY.split('.')[1];
-                SUPABASE_PROJECT_REF = JSON.parse(atob(jwtPayloadB64)).ref || '';
-            } catch (e) { SUPABASE_PROJECT_REF = ''; }
-            const SUPABASE_URL = SUPABASE_PROJECT_REF
-                ? `https://${SUPABASE_PROJECT_REF}.supabase.co`
-                : '';
-
-            // Clear every old key from all previous broken counter versions
-            try {
-                Object.keys(localStorage)
-                    .filter(k => k.startsWith('tufan_') || k.includes('visitor') || k.includes('counter') || k.includes('cached_total'))
-                    .forEach(k => {
-                        if (k !== VISITOR_ID_KEY && k !== CACHED_TOTAL_KEY) localStorage.removeItem(k);
-                    });
-            } catch(e) {}
-
-            /* ---------------- HELPERS ---------------- */
             const viewEl = document.getElementById('view-count');
+            if (!viewEl) return;
 
-            function show(n) {
-                viewEl.innerText = Math.max(BASE_START, Math.floor(n)).toLocaleString();
+            function show(raw) {
+                const n = Math.max(0, Math.floor(raw || 0));
+                viewEl.innerText = (BASE_START + n).toLocaleString();
             }
 
-            function readCachedTotal() {
+            function readCache() {
                 try {
                     const n = parseInt(localStorage.getItem(CACHED_TOTAL_KEY) || '0', 10);
                     return Number.isFinite(n) && n > 0 ? n : 0;
                 } catch (e) { return 0; }
             }
-
-            function writeCachedTotal(n) {
+            function writeCache(n) {
                 try { localStorage.setItem(CACHED_TOTAL_KEY, String(n)); } catch (e) {}
             }
-
-            function cryptoUUID() {
-                if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-                return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-                    const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 0xf);
-                    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-                    return v.toString(16);
-                });
+            function readLastVisit() {
+                try { return parseInt(localStorage.getItem(VISIT_TS_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+            }
+            function writeLastVisit(ts) {
+                try { localStorage.setItem(VISIT_TS_KEY, String(ts)); } catch (e) {}
             }
 
-            function getOrCreateVisitorId() {
+            // Instant paint from cache so the number never flashes empty.
+            show(readCache());
+
+            async function callApi(path) {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 9000);
                 try {
-                    let id = localStorage.getItem(VISITOR_ID_KEY);
-                    if (!id || id.length < 10) {
-                        id = cryptoUUID();
-                        localStorage.setItem(VISITOR_ID_KEY, id);
-                        console.log('[counter] ✨ NEW visitor v3 created ->', id);
-                    } else {
-                        console.log('[counter] 🔁 Returning visitor v3 ->', id);
-                    }
-                    return id;
-                } catch (e) {
-                    const id = cryptoUUID();
-                    console.log('[counter] ⚠️ localStorage unavailable, using ephemeral id ->', id);
-                    return id;
+                    const r = await fetch(API + path, { cache: 'no-store', signal: ctrl.signal });
+                    if (r.status === 404) return 0;           // counter not created yet
+                    if (!r.ok) throw new Error('http ' + r.status);
+                    const data = await r.json();
+                    const v = parseInt(data && data.value, 10);
+                    if (!Number.isFinite(v)) throw new Error('bad payload');
+                    return v;
+                } finally {
+                    clearTimeout(timer);
                 }
             }
 
-            /* ---------------- STEP 1: INSTANT RENDER FROM CACHE ---------------- */
-            const cachedTotal = readCachedTotal();
-            const initialShow = cachedTotal > 0 ? cachedTotal : BASE_START;
-            console.log('[counter] ⚡ Instant paint from cache ->', initialShow);
-            show(initialShow);
-
-            /* ---------------- STEP 2: SANITY CHECKS ---------------- */
-            if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-                console.error('[counter] ❌ Could not extract project ref from JWT - aborting');
-                return;
-            }
-            console.log('[counter] 🎯 Auto-detected Supabase URL FROM JWT ->', SUPABASE_URL);
-
-            const visitorId = getOrCreateVisitorId();
-            const endpoint = `${SUPABASE_URL}/rest/v1/rpc/register_visit`;
-            const headers = {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
-                'Content-Type': 'application/json',
-                'Cache-Control': 'no-store, no-cache, must-revalidate',
-                'Accept': 'application/json'
-            };
-
-            async function callBackend(retry) {
-                try {
-                    console.log('[counter] 📤 POST ->', endpoint, 'with vid =', visitorId);
-                    const ctrl = new AbortController();
-                    const timeout = setTimeout(() => ctrl.abort(), 9000);
-                    const r = await fetch(endpoint, {
-                        method: 'POST',
-                        headers,
-                        body: JSON.stringify({ vid: visitorId }),
-                        cache: 'no-store',
-                        signal: ctrl.signal
-                    });
-                    clearTimeout(timeout);
-                    const rawText = await r.text();
-                    console.log('[counter] 📥 HTTP', r.status, 'raw body:', rawText);
-                    if (r.status === 429 || r.status >= 500) throw new Error('retryable ' + r.status + ' body: ' + rawText.slice(0, 200));
-                    if (!r.ok) throw new Error('http ' + r.status + ' ' + rawText.slice(0, 300));
-                    let payload;
-                    try { payload = JSON.parse(rawText); } catch(e) { throw new Error('bad json: ' + rawText.slice(0, 200)); }
-                    payload = Array.isArray(payload) ? payload[0] : payload;
-                    if (!payload || typeof payload.total !== 'number') throw new Error('bad payload structure: ' + rawText);
-                    console.log('[counter] 🏁 Backend result -> counted:', payload.counted, '| TOTAL UNIQUE:', payload.total);
-                    return payload;
-                } catch (e) {
-                    if (e.name === 'AbortError') throw new Error('timeout after 9s');
-                    if (retry && retry > 0) {
-                        await new Promise(rs => setTimeout(rs, 700 * (3 - retry)));
-                        return callBackend(retry - 1);
-                    }
-                    throw e;
-                }
-            }
+            const now = Date.now();
+            const shouldCount = (now - readLastVisit()) > REPEAT_AFTER_MS;
 
             try {
-                /* ---------------- STEP 3: CALL THE SINGLE BACKEND RPC ONCE ---------------- */
-                const result = await callBackend(2);
-
-                /* ---------------- STEP 4: SMOOTHLY UPDATE UI + CACHE ---------------- */
-                if (Number.isFinite(result.total) && result.total >= BASE_START) {
-                    show(result.total);
-                    writeCachedTotal(result.total);
-                }
-            } catch (err) {
-                /* ---------------- STEP 5: API FAILURE — KEEP KNOWN COUNT, NO FAKING ---------------- */
-                console.error('[counter] ❌ Backend unreachable - showing cached value only. Error:', err.message || err);
-                show(readCachedTotal() || BASE_START);
+                // /hit increments and returns the new value; /get only reads it.
+                const raw = await callApi(
+                    (shouldCount ? '/hit/' : '/get/') + NAMESPACE + '/' + COUNTER_KEY
+                );
+                if (shouldCount) writeLastVisit(now);
+                const finalRaw = (!shouldCount && raw === 0) ? readCache() : raw;
+                show(finalRaw);
+                if (finalRaw > 0) writeCache(finalRaw);
+            } catch (e) {
+                console.warn('[counter] Abacus unreachable — showing cached value.', e && e.message);
+                show(readCache());
             }
         })();
 
