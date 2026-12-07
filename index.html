@@ -697,34 +697,35 @@
 
         /* ============================================================
          *  VIEW COUNTER — Firebase Realtime Database (free Spark plan)
-         *  Hardened "unique visitor" counter. A view only counts when all
-         *  of these layers pass:
+         *  A view counts only when ALL of these layers pass:
          *    1. Bot / automation filter    (UA + navigator.webdriver)
-         *    2. Session guard              (sessionStorage — once per tab session)
+         *    2. Session guard              (sessionStorage — one count per tab session)
          *    3. Stable device id           (localStorage — dedupes the same browser)
          *    4. Coarse device fingerprint  (UA + screen + timezone + language)
          *    5. Public-IP dedupe           (IP is SHA-256 hashed, never stored raw)
-         *    6. Create-only DB rule        (server-side: an existing visitor node can
-         *                                   never be overwritten, so the total can't
-         *                                   be reset or rewritten)
-         *  The visible number keeps the head-start and grows per unique visitor.
-         *  NOTE: this is a static site — every layer above still runs in the browser
-         *  and can be forged. Tamper-proof counting needs a server (Cloud Functions).
+         *    6. 7-DAY COOLDOWN             (kept in the DATABASE, not localStorage —
+         *                                   a visitor counts again only after 7 days)
+         *    7. +1-ONLY counter rule       (server-side: the total can only ever go up
+         *                                   by one, never be reset or rewritten)
+         *  The displayed number keeps the 1,377 head-start and grows with views.
+         *  NOTE: layers 1-5 run in the browser and can be forged; layers 6-7 are the
+         *  ones enforced by the database. Fully tamper-proof needs a real server.
          * ============================================================ */
         (async function viewCounter() {
             /* ---------------- CONFIG ---------------- */
             const DB_URL = 'https://tufan-profile-default-rtdb.asia-southeast1.firebasedatabase.app';
-            const VISITORS_PATH = '/counters/visitors';  // one node per unique visitor
-            const LEGACY_PATH = '/counters/views.json';  // old numeric counter (fallback only)
-            const HEAD_START = 1377;                     // original head-start
-            const LEGACY_COUNTED = 7;                    // visits already in the legacy counter
-            const VISITORS_START = HEAD_START + LEGACY_COUNTED;
+            const VIEWS_PATH = '/counters/views.json';   // numeric total (+1 only)
+            const SEEN_PATH = '/counters/seen';          // one node per visitor: ts of last counted view
+            const HEAD_START = 1377;                     // head-start added to real views
+            const RECOUNT_AFTER_MS = 7 * 24 * 60 * 60 * 1000;  // count the same visitor again after 7 days
+            const PREPAINT = HEAD_START + 7;             // best-known total for the instant paint
             const IP_TIMEOUT_MS = 3000;
             const IP_API = 'https://api.ipify.org?format=json';
 
-            const SESSION_KEY = 'tufan_vsession_v6';
-            const DEVICE_ID_KEY = 'tufan_vid_v6';
-            const CACHED_TOTAL_KEY = 'tufan_cached_total_v6';
+            const SESSION_KEY = 'tufan_vsession_v7';
+            const DEVICE_ID_KEY = 'tufan_vid_v7';
+            const LOCAL_TS_KEY = 'tufan_lastview_v7';
+            const CACHED_TOTAL_KEY = 'tufan_cached_total_v7';
 
             const viewEl = document.getElementById('view-count');
             if (!viewEl) return;
@@ -746,7 +747,7 @@
             }
 
             // Instant paint from cache so the number never flashes empty.
-            show(cached() || VISITORS_START);
+            show(cached() || PREPAINT);
 
             /* ------- Layer 1: skip bots / automation ------- */
             const BOT_RE = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora|monitor|headless|lighthouse|preview/i;
@@ -804,38 +805,73 @@
                 return r.json();
             }
 
-            try {
-                // Visitor key = SHA-256(IP + device id + fingerprint). Only the hash is stored.
-                const ip = await publicIp();
-                const vid = (await sha256('tufan|v1|' + ip + '|' + deviceId + '|' + fingerprint())).slice(0, 40);
+            // Read-only: the current numeric total (0 if the node is empty).
+            async function getViews() {
+                const v = await getJson(DB_URL + VIEWS_PATH);
+                return typeof v === 'number' ? v : 0;
+            }
 
-                // Register the visit once per session; the DB rule is create-only, so an
-                // existing node is never touched and the total can't be rewritten.
-                if (!alreadyCountedThisSession) {
-                    await fetch(DB_URL + VISITORS_PATH + '/' + vid + '.json', {
+            // +1 only (the DB rule rejects anything else). Retries in case another
+            // visitor incremented between our read and our write.
+            async function bump(tries) {
+                for (let i = 0; i < tries; i++) {
+                    const next = (await getViews()) + 1;
+                    const r = await fetch(DB_URL + VIEWS_PATH, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: String(Date.now()),
+                        body: String(next),
                         cache: 'no-store'
                     });
-                    ssSet(SESSION_KEY, '1');
+                    if (r.ok) {
+                        const v = await r.json();
+                        return typeof v === 'number' ? v : next;
+                    }
                 }
+                throw new Error('increment failed');
+            }
 
-                const visitors = await getJson(DB_URL + VISITORS_PATH + '.json');
-                const unique = visitors && typeof visitors === 'object' ? Object.keys(visitors).length : 0;
+            try {
+                const now = Date.now();
 
-                if (unique > 0) {
-                    show(VISITORS_START + unique);
+                // Visitor key = SHA-256(IP + device id + fingerprint). Only the hash is stored.
+                const ip = await publicIp();
+                const vid = (await sha256('tufan|v2|' + ip + '|' + deviceId + '|' + fingerprint())).slice(0, 40);
+
+                // When was this visitor last counted? The DB copy is the real one — it
+                // survives cleared storage or a different browser. The local copy is
+                // just a backup in case the seen-write is blocked.
+                let lastTs = 0;
+                let seenOk = true;
+                try {
+                    const s = await getJson(DB_URL + SEEN_PATH + '/' + vid + '.json');
+                    lastTs = typeof s === 'number' ? s : 0;
+                } catch (e2) {
+                    // Not allowed to read the cooldown node -> the hardened rules
+                    // aren't published yet. Don't count (prevents the total creeping).
+                    seenOk = false;
+                }
+                const localLast = parseInt(lsGet(LOCAL_TS_KEY, '0'), 10) || 0;
+
+                function cooling(ts) { return ts > 0 && (now - ts) < RECOUNT_AFTER_MS; }
+                const shouldCount = seenOk && !alreadyCountedThisSession && !cooling(lastTs) && !cooling(localLast);
+
+                if (shouldCount) {
+                    show(HEAD_START + (await bump(3)));   // +1 (server-enforced)
+                    lsSet(LOCAL_TS_KEY, String(now));     // local cooldown backup
+                    ssSet(SESSION_KEY, '1');
+                    // Remember this visit in the DB so it can't count again for 7 days.
+                    fetch(DB_URL + SEEN_PATH + '/' + vid + '.json', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: String(now),
+                        cache: 'no-store'
+                    }).catch(function () {});
                 } else {
-                    // Visitor nodes not readable yet (rules not updated?) — fall back to
-                    // the old numeric counter so the number stays sensible.
-                    let legacy = 0;
-                    try { legacy = await getJson(DB_URL + LEGACY_PATH); } catch (e2) { legacy = 0; }
-                    show(HEAD_START + (typeof legacy === 'number' ? legacy : 0));
+                    show(HEAD_START + (await getViews()));
                 }
             } catch (e) {
                 console.warn('[counter] unavailable — showing cached value.', e && e.message);
-                show(cached() || VISITORS_START);
+                show(cached() || PREPAINT);
             }
         })();
 
