@@ -1629,6 +1629,7 @@
             const LS_LIKES = 'tufan_gb_likes_v1';
             const LS_LIKED = 'tufan_gb_liked_v1';
             const LS_NAME = 'tufan_gb_name_v1';
+            const RETENTION_MS = 15 * 24 * 60 * 60 * 1000;  // each message auto-deletes 15 days after it was posted
 
             const form = document.getElementById('gb-form');
             const nameEl = document.getElementById('gb-name');
@@ -1677,6 +1678,18 @@
                 }).join('');
             }
 
+            // A message expires 15 days after it was posted (its own countdown).
+            function isExpired(e) { return !e || !e.ts || (Date.now() - e.ts) > RETENTION_MS; }
+
+            // Best-effort delete of a single entry straight from the database.
+            function purgeRemote(key) {
+                if (!remoteOk) return;
+                const url = DB + ENTRIES.replace(/\.json$/, '/' + encodeURIComponent(key) + '.json');
+                fetch(url, { method: 'DELETE', cache: 'no-store' })
+                    .then(function (r) { if (!r.ok && r.status >= 400 && r.status < 500) remoteOk = false; })
+                    .catch(function () {});
+            }
+
             async function loadEntries() {
                 let remote = {};
                 if (remoteOk) {
@@ -1686,7 +1699,20 @@
                         else remoteOk = false;
                     } catch (e) { remoteOk = false; }
                 }
+
+                // Purge expired messages: delete them from the DB and from the local copy.
+                if (remote && typeof remote === 'object') {
+                    Object.keys(remote).forEach(function (k) {
+                        if (isExpired(remote[k])) { purgeRemote(k); delete remote[k]; }
+                    });
+                }
                 const local = lsGet(LS_ENTRIES, {});
+                let localChanged = false;
+                Object.keys(local).forEach(function (k) {
+                    if (isExpired(local[k])) { delete local[k]; localChanged = true; }
+                });
+                if (localChanged) lsSet(LS_ENTRIES, local);
+
                 render(normalize(Object.assign({}, remote, local)));
             }
 
