@@ -185,7 +185,9 @@ a, a *, button, .cursor-pointer {
 body {
     font-family: 'Inter', sans-serif;
     background-color: var(--body-bg);
-    overflow: hidden;
+    /* Vertical scroll allowed so the guestbook card below the profile is reachable */
+    overflow-x: hidden;
+    overflow-y: auto;
     margin: 0;
     padding: 0;
 }
@@ -804,6 +806,7 @@ body.pre-enter main * {
     animation-play-state: paused !important;
 }
 body.pre-enter .audio-control,
+body.pre-enter .guestbook-control,
 body.pre-enter .theme-switcher {
     opacity: 0;
     visibility: hidden;
@@ -814,6 +817,446 @@ main {
     transition: opacity 0.7s ease;
 }
 .audio-control,
+.guestbook-control,
 .theme-switcher {
     transition: opacity 0.7s ease;
+}
+
+/* ================================================
+   🌌 AURORA GRADIENT-MESH BACKGROUND (theme-tinted)
+   Slow-drifting colour blobs behind the photo.
+   ================================================ */
+.aurora-layer {
+    position: absolute;
+    inset: -25%;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.5;
+    mix-blend-mode: screen;
+    filter: blur(70px) saturate(150%);
+}
+
+.aurora-blob {
+    position: absolute;
+    width: 52vmax;
+    height: 52vmax;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(var(--accent-rgb), 0.55) 0%, rgba(var(--accent-rgb), 0) 68%);
+    will-change: transform;
+}
+
+.aurora-blob.b1 {
+    top: -18%;
+    left: -18%;
+    animation: aurora-drift-1 26s ease-in-out infinite alternate;
+}
+.aurora-blob.b2 {
+    bottom: -22%;
+    right: -18%;
+    filter: hue-rotate(48deg);
+    animation: aurora-drift-2 32s ease-in-out infinite alternate;
+}
+.aurora-blob.b3 {
+    top: 8%;
+    right: 2%;
+    width: 40vmax;
+    height: 40vmax;
+    filter: hue-rotate(-58deg);
+    animation: aurora-drift-3 38s ease-in-out infinite alternate;
+}
+
+@keyframes aurora-drift-1 {
+    0%   { transform: translate3d(0, 0, 0) scale(1); }
+    50%  { transform: translate3d(9%, 7%, 0) scale(1.18); }
+    100% { transform: translate3d(-6%, 12%, 0) scale(0.92); }
+}
+@keyframes aurora-drift-2 {
+    0%   { transform: translate3d(0, 0, 0) scale(1.06); }
+    50%  { transform: translate3d(-11%, -8%, 0) scale(1.24); }
+    100% { transform: translate3d(8%, -12%, 0) scale(0.96); }
+}
+@keyframes aurora-drift-3 {
+    0%   { transform: translate3d(0, 0, 0) scale(0.94); }
+    50%  { transform: translate3d(-8%, 10%, 0) scale(1.2); }
+    100% { transform: translate3d(11%, -6%, 0) scale(1.0); }
+}
+
+/* ================================================
+   ❄️ AMBIENT FX CANVAS (petals / snow / stars / bubbles / leaves)
+   Sits above the photo, below the profile card.
+   ================================================ */
+#ambient-fx {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+}
+body:not(.pre-enter) #ambient-fx {
+    opacity: 1;
+}
+
+/* ================================================
+   🎴 TILT + SPOTLIGHT CARDS
+   ================================================ */
+[data-tilt] {
+    transform-style: preserve-3d;
+    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition: transform 0.18s ease-out, box-shadow 0.5s ease, border-color 0.5s ease, background-color 0.5s ease;
+    will-change: transform;
+}
+[data-tilt]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.18), transparent 60%);
+}
+[data-tilt]:hover::after {
+    opacity: 1;
+}
+
+/* ================================================
+   🍱 BENTO GRID (social links)
+   ================================================ */
+.bento-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+.bento-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 86px;
+    padding: 1rem 1.05rem;
+    border-radius: 1.15rem;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    color: #fff;
+}
+.bento-tile.bento-wide {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.85rem;
+    min-height: 72px;
+}
+.bento-tile:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: var(--social-hover-border);
+    box-shadow: var(--social-hover-shadow);
+}
+.bento-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+.bento-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+    letter-spacing: 0.01em;
+}
+.bento-sub {
+    display: block;
+    font-size: 0.68rem;
+    color: rgba(255, 255, 255, 0.45);
+    font-weight: 500;
+    margin-top: 1px;
+}
+.bento-arrow {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.7rem;
+    font-size: 0.68rem;
+    color: rgba(255, 255, 255, 0.35);
+    transition: transform 0.3s ease, color 0.3s ease;
+}
+.bento-tile:hover .bento-arrow {
+    color: #fff;
+    transform: translate(2px, -2px);
+}
+.bento-tile.bento-wide .bento-arrow {
+    top: 50%;
+    right: 1rem;
+    transform: translateY(-50%);
+}
+.bento-tile.bento-wide:hover .bento-arrow {
+    transform: translate(2px, -50%);
+}
+
+/* ================================================
+   💬 GUESTBOOK + LIKES
+   ================================================ */
+.guestbook-card {
+    position: relative;
+    /* Self-contained flat glass panel (NOT a .glass-card on purpose).
+       A .glass-card's big outer glow + backdrop-filter get clipped into a hard
+       rectangle by the open/close wrapper's `overflow: hidden`, which showed up
+       as a faint "square" background behind the guestbook. */
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.06));
+    border: 1px solid var(--card-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 18px 44px -32px rgba(0, 0, 0, 0.6);
+}
+.gb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.9rem;
+}
+.gb-title {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.8);
+}
+.gb-like-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.32rem 0.7rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+.gb-like-btn:hover {
+    background: rgba(244, 63, 94, 0.16);
+    border-color: rgba(244, 63, 94, 0.5);
+}
+.gb-like-btn.liked {
+    background: rgba(244, 63, 94, 0.22);
+    border-color: rgba(244, 63, 94, 0.7);
+}
+.gb-like-btn.liked i {
+    color: #fb7185;
+}
+.gb-form {
+    display: flex;
+    gap: 0.45rem;
+    margin-bottom: 0.85rem;
+}
+.gb-input {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 0.75rem;
+    padding: 0.55rem 0.8rem;
+    color: #fff;
+    font-size: 0.8rem;
+    font-family: inherit;
+    outline: none;
+    min-width: 0;
+    transition: border-color 0.3s ease, background-color 0.3s ease;
+}
+.gb-input::placeholder {
+    color: rgba(255, 255, 255, 0.4);
+}
+.gb-input:focus {
+    border-color: rgba(var(--accent-rgb), 0.6);
+    background: rgba(255, 255, 255, 0.09);
+}
+.gb-name {
+    width: 5.5rem;
+    flex: none;
+}
+.gb-msg {
+    flex: 1 1 auto;
+}
+.gb-send {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.6rem;
+    border-radius: 0.75rem;
+    border: none;
+    cursor: pointer;
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    color: #fff;
+    font-size: 0.85rem;
+    transition: transform 0.2s ease, box-shadow 0.3s ease;
+}
+.gb-send:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px -8px rgba(var(--accent-rgb), 0.8);
+}
+.gb-list {
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-right: 2px;
+}
+.gb-list::-webkit-scrollbar {
+    width: 6px;
+}
+.gb-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+}
+.gb-item {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 0.8rem;
+    padding: 0.5rem 0.7rem;
+    animation: gb-pop 0.35s ease;
+}
+.gb-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.gb-item-name {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #fff;
+}
+.gb-item-ts {
+    font-size: 0.62rem;
+    color: rgba(255, 255, 255, 0.35);
+}
+.gb-item-msg {
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.8);
+    margin-top: 0.15rem;
+    word-break: break-word;
+}
+.gb-empty {
+    font-size: 0.75rem;
+    color: rgba(255, 255, 255, 0.4);
+    text-align: center;
+    padding: 0.8rem 0;
+}
+@keyframes gb-pop {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* ================================================
+   🧩 PROFILE LINKS — classic rows by default,
+   bento grid once the guestbook is open
+   ================================================ */
+.links-container:not(.bento-grid) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.links-container:not(.bento-grid) .bento-tile,
+.links-container:not(.bento-grid) .bento-tile.bento-wide {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.85rem;
+    min-height: 0;
+    padding: 0.95rem 1.05rem;
+    border-radius: 1.25rem;
+}
+.links-container:not(.bento-grid) .bento-sub {
+    display: none;
+}
+.links-container:not(.bento-grid) .bento-arrow,
+.links-container:not(.bento-grid) .bento-wide .bento-arrow {
+    position: static;
+    top: auto;
+    right: auto;
+    margin-left: auto;
+    transform: none;
+    font-size: 0.7rem;
+}
+.links-container:not(.bento-grid) .bento-tile:hover .bento-arrow {
+    transform: translateX(2px);
+}
+
+/* ================================================
+   💬 GUESTBOOK PANEL — soft reveal below the card
+   Mirrors the theme-switch feel: one smooth eased
+   height slide (panel) + a light fade/rise (inner).
+   ================================================ */
+.gb-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    /* Only layout properties here — the fade/rise lives on the inner
+       wrapper so it can be composited on the GPU (no per-frame stutter). */
+    transition: grid-template-rows 0.6s cubic-bezier(0.4, 0, 0.2, 1),
+                margin-top 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.gb-panel.open {
+    grid-template-rows: 1fr;
+    margin-top: 1rem;
+}
+.gb-panel-inner {
+    overflow: hidden;
+    min-height: 0;
+    /* Round the clip so the reveal edge matches the card's corners instead of
+       showing a hard rectangle while the panel grows. */
+    border-radius: 2rem;
+    /* Soft, theme-like reveal: gentle fade + slight rise, same easing curve. */
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+    transform-origin: top center;
+    transition: opacity 0.5s ease,
+                transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.gb-panel.open .gb-panel-inner {
+    opacity: 1;
+    transform: none;
+}
+/* Instant + invisible mode: used while the page scrolls into position before
+   the guestbook is revealed (layout snaps in, content stays hidden). */
+.gb-panel.gb-noanim {
+    transition: none !important;
+}
+.gb-panel.gb-noanim .gb-panel-inner {
+    transition: none !important;
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+}
+
+/* Main card lifts into its "new look" while the guestbook is open */
+#profile-card.gb-open {
+    border-color: rgba(var(--accent-rgb), 0.35);
+    box-shadow: var(--card-hover-shadow-1), var(--card-hover-shadow-2);
+}
+
+/* Guestbook icon button — sits directly under the music button
+   (top-6 = 1.5rem, button height = 3.5rem, gap = 0.75rem) */
+.guestbook-control {
+    top: calc(1.5rem + 3.5rem + 0.75rem);
+}
+#guestbook-btn.active {
+    border-color: rgba(var(--accent-rgb), 0.6) !important;
+    box-shadow: var(--audio-btn-hover-shadow-1), var(--audio-btn-hover-shadow-2);
+}
+#guestbook-btn.active i {
+    color: #ffffff !important;
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+    .aurora-blob { animation: none !important; }
+    [data-tilt] { transform: none !important; }
+    .gb-panel,
+    .gb-panel-inner { transition: none !important; transform: none !important; opacity: 1 !important; }
 }
